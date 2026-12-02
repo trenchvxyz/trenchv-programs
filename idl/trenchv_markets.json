@@ -1,0 +1,1589 @@
+{
+  "version": "0.5.0",
+  "name": "trenchv_markets",
+  "docs": [
+    "TrenchV long/short markets on Pump.fun trader indexes.",
+    "Native Solana program written in C. Instruction data is a 1-byte opcode followed by packed little-endian fields (no padding), so it reads as Borsh.",
+    "Accounts are fixed-size and start with an 8-byte ASCII tag. This file is maintained by hand in the Shank IDL layout; it is not generated from annotations."
+  ],
+  "instructions": [
+    {
+      "name": "initializeMarket",
+      "docs": [
+        "Creates the market PDA for one trader wallet under a reserve. Permissionless; the payer covers rent."
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"market\", reserve.origin, traderWallet]."
+          ]
+        },
+        {
+          "name": "reserve",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "traderWallet",
+          "type": "publicKey"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 0
+      }
+    },
+    {
+      "name": "publishMark",
+      "docs": [
+        "Publisher writes the index for a finalized slot. One mark per 128-slot epoch. observedSlot must be 32 to 128 slots behind the current slot."
+      ],
+      "accounts": [
+        {
+          "name": "oracle",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Must equal reserve.oracle."
+          ]
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, (observedSlot / 128) u64 LE]. Written only if a position already created it."
+          ]
+        },
+        {
+          "name": "reserve",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "observedSlot",
+          "type": "u64"
+        },
+        {
+          "name": "price",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 1
+      }
+    },
+    {
+      "name": "openMatchedLegacy",
+      "docs": [
+        "1x order against a 128- or 160-byte reserve (tags PVOVLT01, PVOVLT02). Not reachable on the live reserve."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true,
+          "docs": [
+            "System-owned wallet. Pays the stake, position rent and, if it is first into the epoch, observation rent."
+          ]
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"position\", market, user, nonce u64 LE]. Must not exist yet."
+          ]
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, targetEpoch u64 LE]. Created here if absent."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "targetEpoch",
+          "type": "u64"
+        },
+        {
+          "name": "minEntryPrice",
+          "type": "u64"
+        },
+        {
+          "name": "maxEntryPrice",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 2
+      }
+    },
+    {
+      "name": "requestClose",
+      "docs": [
+        "Position owner queues an exit at the next epoch mark. Position must be ACTIVE."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, targetEpoch u64 LE]."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "targetEpoch",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 3
+      }
+    },
+    {
+      "name": "resolve",
+      "docs": [
+        "Permissionless crank. Applies the target epoch mark to an ENTERING or EXITING position: activates it, refunds a missed or out-of-range entry, or settles the exit."
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "position.user. Receives the payout and rent."
+          ]
+        },
+        {
+          "name": "observationPayer",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "observation.payer. Receives observation rent when its last position resolves."
+          ]
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminant": {
+        "type": "u8",
+        "value": 4
+      }
+    },
+    {
+      "name": "unwind",
+      "docs": [
+        "Permissionless. Settles an ACTIVE position at the last mark once the market has had no mark for more than 4096 slots."
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminant": {
+        "type": "u8",
+        "value": 5
+      }
+    },
+    {
+      "name": "adminWithdraw",
+      "docs": [
+        "Admin withdrawal from a 128-byte reserve only. Rejected on the live reserve."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 6
+      }
+    },
+    {
+      "name": "adminConfigure",
+      "docs": [
+        "Admin sets the publisher key and the per-position stake cap (max 1 SOL)."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "oracle",
+          "type": "publicKey"
+        },
+        {
+          "name": "capLamports",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 7
+      }
+    },
+    {
+      "name": "transferAdmin",
+      "docs": [
+        "Hands the reserve admin role to another signer."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "newAdmin",
+          "isMut": false,
+          "isSigner": true
+        }
+      ],
+      "args": [],
+      "discriminant": {
+        "type": "u8",
+        "value": 8
+      }
+    },
+    {
+      "name": "initializeReserve",
+      "docs": [
+        "Creates the reserve PDA [\"reserve\", admin]."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "oracle",
+          "type": "publicKey"
+        },
+        {
+          "name": "capLamports",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 9
+      }
+    },
+    {
+      "name": "activateLp",
+      "docs": [
+        "Admin upgrade of a 128-byte reserve to the share-based layout. Historical."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "founderLot",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminant": {
+        "type": "u8",
+        "value": 10
+      }
+    },
+    {
+      "name": "depositLp",
+      "docs": [
+        "Share-based deposit. Only on a 160-byte reserve; rejected on the live reserve."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "lot",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"lp-lot\", reserve, user, nonce u64 LE]."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "minimumShares",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 11
+      }
+    },
+    {
+      "name": "withdrawLp",
+      "docs": [
+        "Withdraw from a share lot (tag PVOLP001)."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "lot",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"lp-lot\", reserve, user, nonce u64 LE]."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "maxBurnShares",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 12
+      }
+    },
+    {
+      "name": "closeLp",
+      "docs": [
+        "Close an empty or worthless share lot."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "lot",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"lp-lot\", reserve, user, nonce u64 LE]."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 13
+      }
+    },
+    {
+      "name": "activateClaims",
+      "docs": [
+        "Admin upgrade of a 160-byte reserve to deferred-profit accounting. Historical."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "founderLot",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminant": {
+        "type": "u8",
+        "value": 14
+      }
+    },
+    {
+      "name": "depositFixed",
+      "docs": [
+        "Public SOL deposit into the reserve. Creates a receipt (tag PVOLP002) redeemable for principal only. nonce must equal reserve.lotNonce."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "lot",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"lp-lot\", reserve, user, nonce u64 LE]."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "minimumLamports",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 15
+      }
+    },
+    {
+      "name": "withdrawFixed",
+      "docs": [
+        "Withdraw principal from a fixed receipt, limited to the reserve's free SOL."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "lot",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"lp-lot\", reserve, user, nonce u64 LE]."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "maxLamports",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 16
+      }
+    },
+    {
+      "name": "payProfit",
+      "docs": [
+        "Pays a profit claim (position with tag PVODEBT1) and closes it. surplusLamports comes from reserve SOL above depositor principal; the rest comes from the payer, who must then be the reserve admin."
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "market",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "claim",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "trader",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "position.user."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "owedLamports",
+          "type": "u64"
+        },
+        {
+          "name": "surplusLamports",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 18
+      }
+    },
+    {
+      "name": "activateTraderFunded",
+      "docs": [
+        "Admin switch to trader-funded orders. Requires zero open positions. Applied to the live reserve."
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "founderLot",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminant": {
+        "type": "u8",
+        "value": 19
+      }
+    },
+    {
+      "name": "openMatchedDeferred",
+      "docs": [
+        "1x order against a matched deferred-profit reserve (tag PVOVLT03). Not reachable on the live reserve."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true,
+          "docs": [
+            "System-owned wallet. Pays the stake, position rent and, if it is first into the epoch, observation rent."
+          ]
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"position\", market, user, nonce u64 LE]. Must not exist yet."
+          ]
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, targetEpoch u64 LE]. Created here if absent."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "targetEpoch",
+          "type": "u64"
+        },
+        {
+          "name": "minEntryPrice",
+          "type": "u64"
+        },
+        {
+          "name": "maxEntryPrice",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 20
+      }
+    },
+    {
+      "name": "open",
+      "docs": [
+        "1x long or short on a trader-funded reserve (tag PVOVLT04). side: 1 long, 2 short."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true,
+          "docs": [
+            "System-owned wallet. Pays the stake, position rent and, if it is first into the epoch, observation rent."
+          ]
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"position\", market, user, nonce u64 LE]. Must not exist yet."
+          ]
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, targetEpoch u64 LE]. Created here if absent."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "targetEpoch",
+          "type": "u64"
+        },
+        {
+          "name": "minEntryPrice",
+          "type": "u64"
+        },
+        {
+          "name": "maxEntryPrice",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 21
+      }
+    },
+    {
+      "name": "openTriple",
+      "docs": [
+        "3x order. side encodes the reserve mode so a signed order cannot land under different funding terms: 5 long / 6 short on a trader-funded reserve (3/4 matched deferred, 1/2 legacy)."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true,
+          "docs": [
+            "System-owned wallet. Pays the stake, position rent and, if it is first into the epoch, observation rent."
+          ]
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"position\", market, user, nonce u64 LE]. Must not exist yet."
+          ]
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, targetEpoch u64 LE]. Created here if absent."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "targetEpoch",
+          "type": "u64"
+        },
+        {
+          "name": "minEntryPrice",
+          "type": "u64"
+        },
+        {
+          "name": "maxEntryPrice",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 22
+      }
+    },
+    {
+      "name": "openDouble",
+      "docs": [
+        "2x order. Same side encoding as openTriple."
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "isMut": true,
+          "isSigner": true,
+          "docs": [
+            "System-owned wallet. Pays the stake, position rent and, if it is first into the epoch, observation rent."
+          ]
+        },
+        {
+          "name": "market",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "position",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"position\", market, user, nonce u64 LE]. Must not exist yet."
+          ]
+        },
+        {
+          "name": "observation",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"observation\", market, targetEpoch u64 LE]. Created here if absent."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "reserve",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "amountLamports",
+          "type": "u64"
+        },
+        {
+          "name": "targetEpoch",
+          "type": "u64"
+        },
+        {
+          "name": "minEntryPrice",
+          "type": "u64"
+        },
+        {
+          "name": "maxEntryPrice",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 23
+      }
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Reserve",
+      "docs": [
+        "184 bytes. PDA [\"reserve\", origin]. Tag PVOVLT04 = trader-funded, PVOVLT03 = matched with deferred profit."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "origin",
+            "type": "publicKey"
+          },
+          {
+            "name": "admin",
+            "type": "publicKey"
+          },
+          {
+            "name": "oracle",
+            "type": "publicKey"
+          },
+          {
+            "name": "capLamports",
+            "type": "u64"
+          },
+          {
+            "name": "rentLamports",
+            "type": "u64"
+          },
+          {
+            "name": "openPositions",
+            "type": "u64"
+          },
+          {
+            "name": "legacyShareSupply",
+            "type": "u64"
+          },
+          {
+            "name": "lockedLamports",
+            "type": "u64"
+          },
+          {
+            "name": "lotNonce",
+            "type": "u64"
+          },
+          {
+            "name": "generation",
+            "type": "u64"
+          },
+          {
+            "name": "principalLamports",
+            "type": "u64"
+          },
+          {
+            "name": "profitOwedLamports",
+            "type": "u64"
+          },
+          {
+            "name": "legacyCashLamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Market",
+      "docs": [
+        "192 bytes, tag PVOPEN01. PDA [\"market\", reserve.origin, traderWallet]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "origin",
+            "type": "publicKey"
+          },
+          {
+            "name": "traderWallet",
+            "type": "publicKey"
+          },
+          {
+            "name": "reserve",
+            "type": "publicKey"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                40
+              ]
+            }
+          },
+          {
+            "name": "nextNonce",
+            "type": "u64"
+          },
+          {
+            "name": "markSlot",
+            "type": "u64"
+          },
+          {
+            "name": "markPrice",
+            "type": "u64"
+          },
+          {
+            "name": "openPositions",
+            "type": "u64"
+          },
+          {
+            "name": "rentLamports",
+            "type": "u64"
+          },
+          {
+            "name": "markEpoch",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Position",
+      "docs": [
+        "144 bytes. PDA [\"position\", market, user, nonce u64 LE]. Tag PVOPOS01 while live; PVODEBT1 after a winning settlement, when it is a profit claim.",
+        "target: target epoch while ENTERING or EXITING; lamports owed once it is a claim.",
+        "boundA/boundB: min and max entry price while ENTERING; fallback exit price and its slot while EXITING; settlement price and slot once it is a claim.",
+        "multiple: 0 means 1x, otherwise 2 or 3."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "market",
+            "type": "publicKey"
+          },
+          {
+            "name": "user",
+            "type": "publicKey"
+          },
+          {
+            "name": "nonce",
+            "type": "u64"
+          },
+          {
+            "name": "amountLamports",
+            "type": "u64"
+          },
+          {
+            "name": "entryPrice",
+            "type": "u64"
+          },
+          {
+            "name": "target",
+            "type": "u64"
+          },
+          {
+            "name": "side",
+            "type": "u8"
+          },
+          {
+            "name": "state",
+            "type": "u8"
+          },
+          {
+            "name": "multiple",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                5
+              ]
+            }
+          },
+          {
+            "name": "rentLamports",
+            "type": "u64"
+          },
+          {
+            "name": "entrySlot",
+            "type": "u64"
+          },
+          {
+            "name": "boundA",
+            "type": "u64"
+          },
+          {
+            "name": "boundB",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Observation",
+      "docs": [
+        "112 bytes, tag PVOMRK01. PDA [\"observation\", market, epoch u64 LE]. One per epoch that has pending positions. slot and price are zero until the publisher fills them."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "market",
+            "type": "publicKey"
+          },
+          {
+            "name": "payer",
+            "type": "publicKey"
+          },
+          {
+            "name": "epoch",
+            "type": "u64"
+          },
+          {
+            "name": "pendingPositions",
+            "type": "u64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Lot",
+      "docs": [
+        "120 bytes. PDA [\"lp-lot\", reserve, wallet, nonce u64 LE]. Tag PVOLP002 = fixed-principal receipt, PVOLP001 = legacy share lot. Not transferable."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "reserve",
+            "type": "publicKey"
+          },
+          {
+            "name": "wallet",
+            "type": "publicKey"
+          },
+          {
+            "name": "nonce",
+            "type": "u64"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "basisLamports",
+            "type": "u64"
+          },
+          {
+            "name": "depositedAt",
+            "type": "i64"
+          },
+          {
+            "name": "generation",
+            "type": "u64"
+          },
+          {
+            "name": "creditLamports",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Side",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Unused"
+          },
+          {
+            "name": "Long"
+          },
+          {
+            "name": "Short"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PositionState",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Unused"
+          },
+          {
+            "name": "Entering"
+          },
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Exiting"
+          },
+          {
+            "name": "Retired"
+          },
+          {
+            "name": "ProfitOwed"
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "code": 1,
+      "name": "BadInstruction",
+      "msg": "Unknown opcode, wrong data length or wrong account count"
+    },
+    {
+      "code": 2,
+      "name": "BadAccount",
+      "msg": "Wrong owner, size, tag, PDA or writability"
+    },
+    {
+      "code": 3,
+      "name": "BadSigner",
+      "msg": "Missing or wrong signer"
+    },
+    {
+      "code": 4,
+      "name": "BadState",
+      "msg": "Account is in the wrong state for this instruction"
+    },
+    {
+      "code": 5,
+      "name": "BadQuote",
+      "msg": "Price is zero, above the limit, outside the bounds or not newer than the last mark"
+    },
+    {
+      "code": 6,
+      "name": "BadTime",
+      "msg": "Slot or epoch precondition failed"
+    },
+    {
+      "code": 7,
+      "name": "BadAmount",
+      "msg": "Amount is zero, over the cap or overflows"
+    },
+    {
+      "code": 8,
+      "name": "BadRent",
+      "msg": "Unsupported rent configuration or balance below rent"
+    },
+    {
+      "code": 9,
+      "name": "ReserveDepleted",
+      "msg": "Reserve has too little free SOL"
+    }
+  ],
+  "constants": [
+    {
+      "name": "EPOCH_SLOTS",
+      "type": "u64",
+      "value": "128"
+    },
+    {
+      "name": "FINALITY_LAG_SLOTS",
+      "type": "u64",
+      "value": "32"
+    },
+    {
+      "name": "PUBLISH_GRACE_SLOTS",
+      "type": "u64",
+      "value": "64"
+    },
+    {
+      "name": "OUTAGE_SLOTS",
+      "type": "u64",
+      "value": "4096"
+    },
+    {
+      "name": "MAX_STAKE_LAMPORTS",
+      "type": "u64",
+      "value": "1000000000"
+    },
+    {
+      "name": "MAX_PRICE",
+      "type": "u64",
+      "value": "10000000000"
+    },
+    {
+      "name": "PRICE_PER_INDEX_USD",
+      "type": "u64",
+      "value": "100000000"
+    }
+  ],
+  "metadata": {
+    "origin": "shank",
+    "address": "3Tx1rLXnhoimc7L4djeB8Gy3Zga42GzbDFK5qjxHCsfP",
+    "cluster": "mainnet-beta",
+    "binarySha256": "f0b0658b075e644ba22ff568a6bddcca02cd6659190b0b5b0f221ea8d60e074e",
+    "binaryBytes": 42576,
+    "reserve": "66bo9z2YCzT2Fkg6twu8WF3y3T1NPV3G6ViGbCQemBF2",
+    "reserveOrigin": "87Xx1eHxbtGj5U4j11VQMKRorKDY2A2M5QTvBJZ8YVSi"
+  }
+}

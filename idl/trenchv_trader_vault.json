@@ -1,0 +1,1428 @@
+{
+  "version": "1.0.0",
+  "name": "trenchv_trader_vault",
+  "docs": [
+    "TrenchV trader shares. One vault and one six-decimal SPL share mint per trader wallet under a manager.",
+    "Native C program. Instruction data is a one-byte opcode followed by packed little-endian fields. Account data starts with an eight-byte ASCII tag.",
+    "Hand-written from src/trader_vault.c as built without TRENCHV_GUARDED_MIRROR, TRENCHV_SHARE_METADATA_V1 or TRENCHV_BASKET_DIRECT_EXIT. That build reproduces metadata.binarySha256."
+  ],
+  "instructions": [
+    {
+      "name": "initializeVault",
+      "docs": [
+        "Creates the vault state and its share mint for one trader. Permissionless once the manager has a config; the payer covers rent. The vault copies config.mirrorSigner."
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "manager",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "config.manager. Not a signer."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"trader-vault\", manager, trader]."
+          ]
+        },
+        {
+          "name": "shareMint",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"trader-share\", vault]. Created as a 6-decimal SPL Token mint with the vault as mint authority and no freeze authority."
+          ]
+        },
+        {
+          "name": "usdcMint",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Existing USDC token account owned by the vault, with no delegate and no close authority."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "config",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"mirror-config\", manager]."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "trader",
+          "type": "publicKey"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 0
+      }
+    },
+    {
+      "name": "deposit",
+      "docs": [
+        "Mints shares against a pro-rata slice of every listed asset.",
+        "First deposit (supply 0, USDC only): pays `shares` raw USDC and mints `shares` plus any USDC already in custody. Later deposits pay ceil(custody[i] * shares / supply), then ceil of that times 1.01, per asset. maxUnits[i] bounds each transfer."
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Owner of every holder token account below."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Writable only for the first deposit, which records seedSlot."
+          ]
+        },
+        {
+          "name": "shareMint",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "holderShares",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Holder token account for the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "shares",
+          "type": "u64"
+        },
+        {
+          "name": "maxUnits",
+          "type": {
+            "vec": "u64"
+          },
+          "docs": [
+            "One u64 per listed asset, no length prefix."
+          ]
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 1
+      },
+      "remainingAccounts": "Then, for each listed asset i in vault order: custody[i] (writable), holderToken[i] (writable). Last account: the Token-2022 program. Total 6 + 2 * assetCount."
+    },
+    {
+      "name": "redeem",
+      "docs": [
+        "Burns shares and returns floor(custody[i] * shares / supply) of every listed asset. Holder signature only; works with the mirror paused or removed.",
+        "minUnits[i] bounds each transfer. At least one asset must transfer."
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Owner of every holder token account below."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Writable only for the first deposit, which records seedSlot."
+          ]
+        },
+        {
+          "name": "shareMint",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "holderShares",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Holder token account for the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "shares",
+          "type": "u64"
+        },
+        {
+          "name": "minUnits",
+          "type": {
+            "vec": "u64"
+          },
+          "docs": [
+            "One u64 per listed asset, no length prefix."
+          ]
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 2
+      },
+      "remainingAccounts": "Then, for each listed asset i in vault order: custody[i] (writable), holderToken[i] (writable). Last account: the Token-2022 program. Total 6 + 2 * assetCount."
+    },
+    {
+      "name": "mirrorBuy",
+      "docs": [
+        "Delivery versus payment. The counterparty delivers `receive` of the asset into custody and the vault pays `pay` USDC, in one instruction.",
+        "sourceSlot must be after vault.seedSlot and at most 150 slots old. sequence must be above vault.sequence. preFillMarketCapMicroUsd must be at least 100000000000 ($100,000)."
+      ],
+      "accounts": [
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterparty",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Swap wallet on the other side. Cannot be the vault."
+          ]
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "assets[0].custody."
+          ]
+        },
+        {
+          "name": "assetCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Vault token account for assetMint. Listed at assets[index], or appended when index == assetCount on a buy."
+          ]
+        },
+        {
+          "name": "counterpartyUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterpartyAsset",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "assetMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "SPL Token or Token-2022 mint with no freeze authority. Not USDC, not the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Supply must be above zero."
+          ]
+        },
+        {
+          "name": "token2022Program",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        },
+        {
+          "name": "sequence",
+          "type": "u64"
+        },
+        {
+          "name": "sourceSlot",
+          "type": "u64"
+        },
+        {
+          "name": "preFillMarketCapMicroUsd",
+          "type": "u64"
+        },
+        {
+          "name": "pay",
+          "type": "u64"
+        },
+        {
+          "name": "receive",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 3
+      }
+    },
+    {
+      "name": "mirrorSell",
+      "docs": [
+        "Delivery versus payment. The counterparty delivers `receive` USDC into custody and the vault pays `pay` of the asset.",
+        "sourceSlot must be after vault.seedSlot and at most 150 slots old. sequence must be above vault.sequence. preFillMarketCapMicroUsd must be at least 100000000000 ($100,000)."
+      ],
+      "accounts": [
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterparty",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Swap wallet on the other side. Cannot be the vault."
+          ]
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "assets[0].custody."
+          ]
+        },
+        {
+          "name": "assetCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Vault token account for assetMint. Listed at assets[index], or appended when index == assetCount on a buy."
+          ]
+        },
+        {
+          "name": "counterpartyUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterpartyAsset",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "assetMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "SPL Token or Token-2022 mint with no freeze authority. Not USDC, not the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Supply must be above zero."
+          ]
+        },
+        {
+          "name": "token2022Program",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        },
+        {
+          "name": "sequence",
+          "type": "u64"
+        },
+        {
+          "name": "sourceSlot",
+          "type": "u64"
+        },
+        {
+          "name": "preFillMarketCapMicroUsd",
+          "type": "u64"
+        },
+        {
+          "name": "pay",
+          "type": "u64"
+        },
+        {
+          "name": "receive",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 4
+      }
+    },
+    {
+      "name": "delistAsset",
+      "docs": [
+        "Removes an asset slot whose custody balance is zero. The last slot moves into the freed index. Slot 0 (USDC) cannot be removed. No signer check."
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "custody",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "assets[index].custody, balance 0."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 5
+      }
+    },
+    {
+      "name": "cashBuy",
+      "docs": [
+        "Mints shares for USDC at NAV plus 1%. shares = floor(floor(usdcIn * supply / nav) * 10000 / 10100).",
+        "nav = USDC in custody + sum of floor(custody[i] * price[i] / units[i]). The mirror signer co-signs the quotes. quoteSlot at most 150 slots old."
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "vault",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "holderShares",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "holderUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "usdcIn",
+          "type": "u64"
+        },
+        {
+          "name": "minShares",
+          "type": "u64"
+        },
+        {
+          "name": "quoteSlot",
+          "type": "u64"
+        },
+        {
+          "name": "quotes",
+          "type": {
+            "vec": {
+              "defined": "AssetQuote"
+            }
+          },
+          "docs": [
+            "One per non-USDC asset in vault order, no length prefix."
+          ]
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 6
+      },
+      "remainingAccounts": "Then custody[i] for each non-USDC asset in vault order. Total 7 + assetCount."
+    },
+    {
+      "name": "cashSell",
+      "docs": [
+        "Burns shares for USDC at NAV less 0.3%. usdcOut = floor(floor(shares * nav / supply) * 9970 / 10000), limited to USDC in custody.",
+        "shares must be below supply; the last holder exits through redeem."
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "vault",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "holderShares",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "holderUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "shares",
+          "type": "u64"
+        },
+        {
+          "name": "minUsdcOut",
+          "type": "u64"
+        },
+        {
+          "name": "quoteSlot",
+          "type": "u64"
+        },
+        {
+          "name": "quotes",
+          "type": {
+            "vec": {
+              "defined": "AssetQuote"
+            }
+          },
+          "docs": [
+            "One per non-USDC asset in vault order, no length prefix."
+          ]
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 7
+      },
+      "remainingAccounts": "Then custody[i] for each non-USDC asset in vault order. Total 7 + assetCount."
+    },
+    {
+      "name": "routeBuyAdvance",
+      "docs": [
+        "First half of a routed buy. Pays `pay` USDC to the counterparty, records the custody balance the asset must reach, and locks the vault.",
+        "Must be top level, and the last instruction of the transaction must be routeBuyFinish with the same accounts and arguments. While locked the vault accepts only the finish instructions."
+      ],
+      "accounts": [
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterparty",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Swap wallet on the other side. Cannot be the vault."
+          ]
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "assets[0].custody."
+          ]
+        },
+        {
+          "name": "assetCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Vault token account for assetMint. Listed at assets[index], or appended when index == assetCount on a buy."
+          ]
+        },
+        {
+          "name": "counterpartyUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterpartyAsset",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "assetMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "SPL Token or Token-2022 mint with no freeze authority. Not USDC, not the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Supply must be above zero."
+          ]
+        },
+        {
+          "name": "token2022Program",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "instructionsSysvar",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Used to check that the transaction ends with the matching finish instruction, same accounts and same arguments."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        },
+        {
+          "name": "sequence",
+          "type": "u64"
+        },
+        {
+          "name": "sourceSlot",
+          "type": "u64"
+        },
+        {
+          "name": "preFillMarketCapMicroUsd",
+          "type": "u64"
+        },
+        {
+          "name": "pay",
+          "type": "u64"
+        },
+        {
+          "name": "receive",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 8
+      }
+    },
+    {
+      "name": "routeSellAdvance",
+      "docs": [
+        "First half of a routed sell. Pays `pay` of the asset to the counterparty, records the USDC balance custody must reach, and locks the vault."
+      ],
+      "accounts": [
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterparty",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Swap wallet on the other side. Cannot be the vault."
+          ]
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "assets[0].custody."
+          ]
+        },
+        {
+          "name": "assetCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Vault token account for assetMint. Listed at assets[index], or appended when index == assetCount on a buy."
+          ]
+        },
+        {
+          "name": "counterpartyUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterpartyAsset",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "assetMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "SPL Token or Token-2022 mint with no freeze authority. Not USDC, not the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Supply must be above zero."
+          ]
+        },
+        {
+          "name": "token2022Program",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "instructionsSysvar",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Used to check that the transaction ends with the matching finish instruction, same accounts and same arguments."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        },
+        {
+          "name": "sequence",
+          "type": "u64"
+        },
+        {
+          "name": "sourceSlot",
+          "type": "u64"
+        },
+        {
+          "name": "preFillMarketCapMicroUsd",
+          "type": "u64"
+        },
+        {
+          "name": "pay",
+          "type": "u64"
+        },
+        {
+          "name": "receive",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 9
+      }
+    },
+    {
+      "name": "routeBuyFinish",
+      "docs": [
+        "Last instruction of a routed buy. Fails unless asset custody holds at least the recorded amount. Unlocks the vault and stores the sequence."
+      ],
+      "accounts": [
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterparty",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Swap wallet on the other side. Cannot be the vault."
+          ]
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "assets[0].custody."
+          ]
+        },
+        {
+          "name": "assetCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Vault token account for assetMint. Listed at assets[index], or appended when index == assetCount on a buy."
+          ]
+        },
+        {
+          "name": "counterpartyUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterpartyAsset",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "assetMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "SPL Token or Token-2022 mint with no freeze authority. Not USDC, not the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Supply must be above zero."
+          ]
+        },
+        {
+          "name": "token2022Program",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "instructionsSysvar",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Used to check that the transaction ends with the matching finish instruction, same accounts and same arguments."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        },
+        {
+          "name": "sequence",
+          "type": "u64"
+        },
+        {
+          "name": "sourceSlot",
+          "type": "u64"
+        },
+        {
+          "name": "preFillMarketCapMicroUsd",
+          "type": "u64"
+        },
+        {
+          "name": "pay",
+          "type": "u64"
+        },
+        {
+          "name": "receive",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 10
+      }
+    },
+    {
+      "name": "routeSellFinish",
+      "docs": [
+        "Last instruction of a routed sell. Fails unless USDC custody holds at least the recorded amount. Unlocks the vault and stores the sequence."
+      ],
+      "accounts": [
+        {
+          "name": "mirrorSigner",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.mirrorSigner."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterparty",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Swap wallet on the other side. Cannot be the vault."
+          ]
+        },
+        {
+          "name": "usdcCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "assets[0].custody."
+          ]
+        },
+        {
+          "name": "assetCustody",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Vault token account for assetMint. Listed at assets[index], or appended when index == assetCount on a buy."
+          ]
+        },
+        {
+          "name": "counterpartyUsdc",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "counterpartyAsset",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "assetMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "SPL Token or Token-2022 mint with no freeze authority. Not USDC, not the share mint."
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "shareMint",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Supply must be above zero."
+          ]
+        },
+        {
+          "name": "token2022Program",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "instructionsSysvar",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Used to check that the transaction ends with the matching finish instruction, same accounts and same arguments."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u8"
+        },
+        {
+          "name": "sequence",
+          "type": "u64"
+        },
+        {
+          "name": "sourceSlot",
+          "type": "u64"
+        },
+        {
+          "name": "preFillMarketCapMicroUsd",
+          "type": "u64"
+        },
+        {
+          "name": "pay",
+          "type": "u64"
+        },
+        {
+          "name": "receive",
+          "type": "u64"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 11
+      }
+    },
+    {
+      "name": "configure",
+      "docs": [
+        "Creates the manager config, which sets the mirror signer copied into new vaults. One per manager; cannot be changed afterwards."
+      ],
+      "accounts": [
+        {
+          "name": "manager",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "config",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"mirror-config\", manager]."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "mirrorSigner",
+          "type": "publicKey"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 12
+      }
+    },
+    {
+      "name": "setMirrorSigner",
+      "docs": [
+        "Manager rotates or disables the mirror signer of one vault. Deposit and redeem do not use it."
+      ],
+      "accounts": [
+        {
+          "name": "manager",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "vault.manager."
+          ]
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "mirrorSigner",
+          "type": "publicKey"
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 13
+      }
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Vault",
+      "docs": [
+        "672 bytes. Tag TVSHARE1. PDA [\"trader-vault\", manager, trader]. Owns every custody token account and is the share mint authority."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "manager",
+            "type": "publicKey"
+          },
+          {
+            "name": "trader",
+            "type": "publicKey"
+          },
+          {
+            "name": "shareMint",
+            "type": "publicKey"
+          },
+          {
+            "name": "assetCount",
+            "type": "u8"
+          },
+          {
+            "name": "lock",
+            "type": "u8",
+            "docs": [
+              "0, or the opcode (8 or 9) of a routed trade in progress."
+            ]
+          },
+          {
+            "name": "seedSlot",
+            "type": "u32",
+            "docs": [
+              "Slot of the first deposit. Mirrored fills must be later."
+            ]
+          },
+          {
+            "name": "padding",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "sequence",
+            "type": "u64",
+            "docs": [
+              "Last mirrored fill. Strictly increasing."
+            ]
+          },
+          {
+            "name": "mirrorSigner",
+            "type": "publicKey"
+          },
+          {
+            "name": "assets",
+            "type": {
+              "array": [
+                {
+                  "defined": "AssetSlot"
+                },
+                8
+              ]
+            },
+            "docs": [
+              "Slot 0 is USDC. Slots at or above assetCount are unused."
+            ]
+          },
+          {
+            "name": "routeReceipt",
+            "type": "u64",
+            "docs": [
+              "Custody balance a routed trade must reach before it can finish."
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Config",
+      "docs": [
+        "72 bytes. Tag TVCONFIG. PDA [\"mirror-config\", manager]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "manager",
+            "type": "publicKey"
+          },
+          {
+            "name": "mirrorSigner",
+            "type": "publicKey"
+          }
+        ]
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "AssetSlot",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "publicKey"
+          },
+          {
+            "name": "custody",
+            "type": "publicKey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AssetQuote",
+      "docs": [
+        "Value of an asset in raw USDC = floor(custodyBalance * price / units)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "code": 1,
+      "name": "BadInstruction",
+      "msg": "Unknown opcode, wrong data length or wrong account count"
+    },
+    {
+      "code": 2,
+      "name": "BadAccount",
+      "msg": "Wrong owner, size, tag, PDA, mint or token account state"
+    },
+    {
+      "code": 3,
+      "name": "BadSigner",
+      "msg": "Missing or wrong signer"
+    },
+    {
+      "code": 4,
+      "name": "BadState",
+      "msg": "Vault is locked, has no shares, or the asset slot is not empty"
+    },
+    {
+      "code": 5,
+      "name": "BadQuote",
+      "msg": "Limit not met, quote older than 150 slots, or market cap below the floor"
+    },
+    {
+      "code": 6,
+      "name": "BadTime",
+      "msg": "Source slot or sequence precondition failed"
+    },
+    {
+      "code": 7,
+      "name": "BadAmount",
+      "msg": "Amount is zero, above supply or overflows"
+    },
+    {
+      "code": 8,
+      "name": "BadRent",
+      "msg": "Unsupported rent configuration"
+    }
+  ],
+  "constants": [
+    {
+      "name": "MAX_ASSETS",
+      "type": "u8",
+      "value": "8"
+    },
+    {
+      "name": "SHARE_DECIMALS",
+      "type": "u8",
+      "value": "6"
+    },
+    {
+      "name": "DEPOSIT_PREMIUM_BPS",
+      "type": "u64",
+      "value": "100"
+    },
+    {
+      "name": "CASH_EXIT_FEE_BPS",
+      "type": "u64",
+      "value": "30"
+    },
+    {
+      "name": "QUOTE_MAX_AGE_SLOTS",
+      "type": "u64",
+      "value": "150"
+    },
+    {
+      "name": "MIN_PRE_FILL_MARKET_CAP_MICRO_USD",
+      "type": "u64",
+      "value": "100000000000"
+    },
+    {
+      "name": "USDC_MINT",
+      "type": "publicKey",
+      "value": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    }
+  ],
+  "metadata": {
+    "origin": "shank",
+    "address": "Awhz3XipqVHkFQ92CZ8VBrEByjXkowHz4CBDnb3AVwYw",
+    "cluster": "mainnet-beta",
+    "binarySha256": "25c6e039fbceb993efbb49245e8d9c87a247491ed36002de7740856fb95c608b",
+    "binaryBytes": 25936,
+    "manager": "87Xx1eHxbtGj5U4j11VQMKRorKDY2A2M5QTvBJZ8YVSi"
+  }
+}
