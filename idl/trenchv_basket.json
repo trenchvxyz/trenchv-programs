@@ -1,0 +1,406 @@
+{
+  "version": "1.0.0",
+  "name": "trenchv_basket",
+  "docs": [
+    "TrenchV share baskets. One transferable six-decimal SPL token backed by a fixed recipe of two to ten TrenchV trader share mints.",
+    "Native C program. Instruction data is a one-byte opcode followed by packed little-endian fields. Account data starts with an eight-byte ASCII tag.",
+    "Hand-written from src/basket.c as built with TRENCHV_SHARE_METADATA_V1 and without TRENCHV_BASKET_DIRECT_EXIT. That build reproduces metadata.binarySha256.",
+    "No instruction can move custody except redeem. There is no oracle and no rebalancing."
+  ],
+  "instructions": [
+    {
+      "name": "initializeBasket",
+      "docs": [
+        "Creates the basket state and its mint for one recipe. Permissionless; the payer covers rent. Custody accounts are the associated token accounts of the basket state and must be created separately.",
+        "The recipe is the list of (share mint, quantity per whole basket token), sorted ascending by raw mint bytes. Each mint is read from the trader vault passed for that leg, which must be owned by the trader vault program under the TrenchV manager."
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "basket",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"basket\", sha256(recipe)], where recipe is each leg's 32 mint bytes followed by its u64 quantity."
+          ]
+        },
+        {
+          "name": "basketMint",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "PDA [\"basket-share\", basket]. Created as a 6-decimal SPL Token mint with the basket as mint authority and no freeze authority."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "legCount",
+          "type": "u8"
+        },
+        {
+          "name": "quantities",
+          "type": {
+            "vec": "u64"
+          },
+          "docs": [
+            "legCount values, no length prefix. Raw share units per 1.000000 basket token."
+          ]
+        }
+      ],
+      "remainingAccounts": "Then one trader vault state per leg, read-only, in ascending order of its share mint. Total 5 + legCount.",
+      "discriminant": {
+        "type": "u8",
+        "value": 0
+      }
+    },
+    {
+      "name": "mint",
+      "docs": [
+        "Mints basket tokens against every leg. With no supply, pays ceil(quantity[i] * amount / 1000000) per leg and amount must be at least 1000000. With supply, pays ceil(custody[i] * amount / supply). maxUnits[i] bounds each transfer and every leg must transfer at least one unit."
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Owner of every holder token account below. Cannot be the basket state."
+          ]
+        },
+        {
+          "name": "basket",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "basketMint",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "holderBasketTokens",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "maxUnits",
+          "type": {
+            "vec": "u64"
+          },
+          "docs": [
+            "legCount values, no length prefix."
+          ]
+        }
+      ],
+      "remainingAccounts": "Then, for each leg in recipe order: custody[i] (writable), holderShares[i] (writable). Total 5 + 2 * legCount.",
+      "discriminant": {
+        "type": "u8",
+        "value": 1
+      }
+    },
+    {
+      "name": "redeem",
+      "docs": [
+        "Burns basket tokens and returns floor(custody[i] * amount / supply) of every leg. Holder signature only. minUnits[i] bounds each transfer and at least one leg must transfer."
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "isMut": false,
+          "isSigner": true,
+          "docs": [
+            "Owner of every holder token account below. Cannot be the basket state."
+          ]
+        },
+        {
+          "name": "basket",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "basketMint",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "holderBasketTokens",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "minUnits",
+          "type": {
+            "vec": "u64"
+          },
+          "docs": [
+            "legCount values, no length prefix."
+          ]
+        }
+      ],
+      "remainingAccounts": "Then, for each leg in recipe order: custody[i] (writable), holderShares[i] (writable). Total 5 + 2 * legCount.",
+      "discriminant": {
+        "type": "u8",
+        "value": 2
+      }
+    },
+    {
+      "name": "publishMetadata",
+      "docs": [
+        "Creates the Metaplex metadata account for the basket mint, signed by the basket as mint authority. Permissionless; the payer covers rent and the Metaplex fee, and cannot choose the name, symbol or URI.",
+        "Name and symbol come from a table compiled into the program for registered mints. Any other basket gets \"TrenchV Basket \" plus the last 8 characters of the mint address, and symbol \"TVB\" plus the last 6. URI is https://trenchv.xyz/api/token-metadata/<mint>. Update authority is the manager. Returns success without changes if the metadata account already exists."
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "basket",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "basketMint",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "metadata",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Metaplex PDA [\"metadata\", metaplexProgram, basketMint]."
+          ]
+        },
+        {
+          "name": "manager",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "Fixed manager key. Not a signer."
+          ]
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "metaplexProgram",
+          "isMut": false,
+          "isSigner": false,
+          "docs": [
+            "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "mintAddress",
+          "type": {
+            "vec": "u8"
+          },
+          "docs": [
+            "The basket mint address as base58 ASCII, 32 to 44 bytes, no length prefix. Must decode to basketMint."
+          ]
+        }
+      ],
+      "discriminant": {
+        "type": "u8",
+        "value": 3
+      }
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Basket",
+      "docs": [
+        "73 + 72 * legCount bytes. Tag TVBASK01. PDA [\"basket\", recipeDigest]. Owns every custody account and is the basket mint authority. Never changes after creation."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "legCount",
+            "type": "u8"
+          },
+          {
+            "name": "recipeDigest",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "basketMint",
+            "type": "publicKey"
+          },
+          {
+            "name": "legs",
+            "type": {
+              "vec": {
+                "defined": "Leg"
+              }
+            },
+            "docs": [
+              "legCount entries, no length prefix."
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Leg",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "shareMint",
+            "type": "publicKey"
+          },
+          {
+            "name": "quantity",
+            "type": "u64",
+            "docs": [
+              "Raw share units per 1.000000 basket token at first issue."
+            ]
+          },
+          {
+            "name": "custody",
+            "type": "publicKey",
+            "docs": [
+              "Associated token account of the basket for shareMint."
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "code": 1,
+      "name": "BadInstruction",
+      "msg": "Unknown opcode, wrong data length or wrong account count"
+    },
+    {
+      "code": 2,
+      "name": "BadAccount",
+      "msg": "Wrong owner, size, tag, PDA, mint, leg order or token account state"
+    },
+    {
+      "code": 3,
+      "name": "BadSigner",
+      "msg": "Missing or wrong signer or program account"
+    },
+    {
+      "code": 4,
+      "name": "BadState",
+      "msg": "Not a basket account"
+    },
+    {
+      "code": 5,
+      "name": "BadQuote",
+      "msg": "A leg limit was not met, or a mint leg rounds to zero"
+    },
+    {
+      "code": 7,
+      "name": "BadAmount",
+      "msg": "Amount is zero, above supply, below one whole token on first issue, or nothing would transfer"
+    },
+    {
+      "code": 8,
+      "name": "BadRent",
+      "msg": "Unsupported rent configuration"
+    }
+  ],
+  "constants": [
+    {
+      "name": "MIN_LEGS",
+      "type": "u8",
+      "value": "2"
+    },
+    {
+      "name": "MAX_LEGS",
+      "type": "u8",
+      "value": "10"
+    },
+    {
+      "name": "BASKET_DECIMALS",
+      "type": "u8",
+      "value": "6"
+    },
+    {
+      "name": "MIN_FIRST_ISSUE",
+      "type": "u64",
+      "value": "1000000"
+    },
+    {
+      "name": "TRADER_VAULT_PROGRAM",
+      "type": "publicKey",
+      "value": "Awhz3XipqVHkFQ92CZ8VBrEByjXkowHz4CBDnb3AVwYw"
+    },
+    {
+      "name": "MANAGER",
+      "type": "publicKey",
+      "value": "87Xx1eHxbtGj5U4j11VQMKRorKDY2A2M5QTvBJZ8YVSi"
+    }
+  ],
+  "metadata": {
+    "origin": "shank",
+    "address": "ELKHExP7AYskyBSDEZbmNwUvv6L7ejPPn5FNmqgZM3SF",
+    "cluster": "mainnet-beta",
+    "binarySha256": "1d585062146da05185ac47bc3c394ece89b7dea57f8b99c06998e698df0e9e62",
+    "binaryBytes": 21384
+  }
+}
